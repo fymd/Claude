@@ -1,0 +1,482 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===== USER MANAGEMENT =====
+
+model User {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  username    String   @unique
+  displayName String
+  password    String
+  avatar      String?
+  role        UserRole @default(MEMBER)
+  status      UserStatus @default(ACTIVE)
+  teamId      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  lastLoginAt DateTime?
+
+  // Relations
+  team          Team               @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  contents      Content[]          @relation("ContentAuthor")
+  platformAccs  PlatformAccount[]
+  publishTasks  PublishTask[]
+  schedules     PublishSchedule[]
+  activities    UserActivity[]
+
+  @@map("users")
+}
+
+model Team {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  settings    Json     @default("{}")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  members      User[]
+  contents     Content[]
+  publishTasks PublishTask[]
+  schedules    PublishSchedule[]
+  activities   UserActivity[]
+
+  @@map("teams")
+}
+
+// ===== CONTENT MANAGEMENT =====
+
+model Content {
+  id          String       @id @default(cuid())
+  title       String
+  description String?
+  type        ContentType
+  status      ContentStatus @default(DRAFT)
+  authorId    String
+  teamId      String
+  thumbnail   String?
+  tags        String[]     @default([])
+  category    String?
+  metadata    Json         @default("{}")
+  scheduledAt DateTime?
+  publishedAt DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  // Relations
+  author        User              @relation("ContentAuthor", fields: [authorId], references: [id])
+  team          Team              @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  versions      ContentVersion[]
+  assets        MediaAsset[]
+  publishTasks  PublishTask[]
+  statistics    ContentStatistics[]
+
+  @@map("contents")
+}
+
+model ContentVersion {
+  id        String   @id @default(cuid())
+  contentId String
+  version   Int
+  data      Json     @default("{}")
+  createdBy String
+  createdAt DateTime @default(now())
+
+  // Relations
+  content Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@unique([contentId, version])
+  @@map("content_versions")
+}
+
+model MediaAsset {
+  id        String   @id @default(cuid())
+  type      String
+  url       String
+  thumbnail String?
+  size      Int
+  mimeType  String
+  metadata  Json     @default("{}")
+  contentId String
+  uploadedAt DateTime @default(now())
+
+  // Relations
+  content Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@map("media_assets")
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  parentId    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryHierarchy")
+
+  @@map("categories")
+}
+
+model Tag {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+
+  @@map("tags")
+}
+
+// ===== PLATFORM INTEGRATION =====
+
+model Platform {
+  id                String           @id @default(cuid())
+  type              PlatformType     @unique
+  name              String
+  displayName       String
+  icon              String
+  supportedTypes   ContentType[]
+  features          PlatformFeatures
+  apiVersion        String
+  isActive          Boolean          @default(true)
+  oauthConfig       Json?            @default("{}")
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  platformAccounts PlatformAccount[]
+  platforms        PublishChannel[]
+
+  @@map("platforms")
+}
+
+model PlatformAccount {
+  id             String        @id @default(cuid())
+  userId         String
+  platformId     String
+  platformType   PlatformType
+  accountId      String
+  accountName    String
+  avatar         String?
+  status         AccountStatus @default(ACTIVE)
+  accessToken    String
+  refreshToken   String?
+  tokenExpiresAt DateTime?
+  metadata       Json          @default("{}")
+  lastSyncAt     DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  // Relations
+  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform Platform?       @relation(fields: [platformId], references: [id])
+  channels PublishChannel[]
+
+  @@map("platform_accounts")
+}
+
+model PublishChannel {
+  id           String        @id @default(cuid())
+  taskId       String?
+  platformType PlatformType
+  accountId    String
+  content      Json          @default("{}")
+  status       PublishStatus @default(PENDING)
+  publishedUrl String?
+  platformPostId String?
+  errorMessage String?
+  retryCount   Int           @default(0)
+  publishedAt  DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  // Relations
+  task        PublishTask?      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  account     PlatformAccount   @relation(fields: [accountId], references: [id])
+  platform    Platform?         @relation(fields: [platformType], references: [type])
+  logs        PublishLog[]
+  schedule    PublishScheduleChannel?
+
+  @@map("publish_channels")
+}
+
+// ===== PUBLISH MANAGEMENT =====
+
+model PublishTask {
+  id           String         @id @default(cuid())
+  contentId    String
+  userId       String
+  teamId       String
+  status       PublishStatus  @default(PENDING)
+  priority     PublishPriority @default(NORMAL)
+  scheduleType ScheduleType   @default(IMMEDIATE)
+  scheduledAt  DateTime?
+  startedAt    DateTime?
+  completedAt  DateTime?
+  errorCount   Int            @default(0)
+  maxRetries   Int            @default(3)
+  retryAfter   DateTime?
+  result       Json?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  // Relations
+  content    Content          @relation(fields: [contentId], references: [id])
+  user       User             @relation(fields: [userId], references: [id])
+  team       Team             @relation(fields: [teamId], references: [id])
+  channels   PublishChannel[]
+  logs       PublishLog[]
+
+  @@map("publish_tasks")
+}
+
+model PublishSchedule {
+  id           String   @id @default(cuid())
+  name         String
+  userId       String
+  teamId       String
+  cronExpression String
+  timezone     String
+  isActive     Boolean  @default(true)
+  nextRunAt    DateTime
+  lastRunAt    DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  user      User
+  team      Team
+  channels  PublishScheduleChannel[]
+
+  @@map("publish_schedules")
+}
+
+model PublishScheduleChannel {
+  scheduleId String
+  channelId String
+  createdAt DateTime @default(now())
+
+  // Relations
+  schedule PublishSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  channel  PublishChannel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@id([scheduleId, channelId])
+  @@map("publish_schedule_channels")
+}
+
+model PublishLog {
+  id        String   @id @default(cuid())
+  taskId    String
+  channelId String
+  level     String   // info, warn, error
+  message   String
+  metadata  Json?    @default("{}")
+  createdAt DateTime @default(now())
+
+  // Relations
+  task    PublishTask    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  channel PublishChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@map("publish_logs")
+}
+
+// ===== ANALYTICS =====
+
+model ContentStatistics {
+  id            String       @id @default(cuid())
+  contentId     String
+  platformType  PlatformType
+  platformPostId String
+  views         Int          @default(0)
+  likes         Int          @default(0)
+  comments      Int          @default(0)
+  shares        Int          @default(0)
+  saves         Int          @default(0)
+  followers     Int          @default(0)
+  engagement    Float        @default(0)
+  reach         Int          @default(0)
+  impressions   Int          @default(0)
+  clickRate     Float        @default(0)
+  revenue       Float        @default(0)
+  collectedAt   DateTime
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  // Relations
+  content Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@unique([platformType, platformPostId, collectedAt])
+  @@map("content_statistics")
+}
+
+model PlatformMetrics {
+  id            String       @id @default(cuid())
+  userId        String
+  platformType  PlatformType
+  accountId     String
+  followers     Int          @default(0)
+  following     Int          @default(0)
+  posts         Int          @default(0)
+  totalViews    Int          @default(0)
+  totalLikes    Int          @default(0)
+  totalComments Int          @default(0)
+  totalShares   Int          @default(0)
+  avgEngagement Float        @default(0)
+  growthRate    Float        @default(0)
+  collectedAt   DateTime
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@map("platform_metrics")
+}
+
+model UserActivity {
+  id           String   @id @default(cuid())
+  userId       String
+  teamId       String
+  action       String
+  resourceType String
+  resourceId   String
+  metadata     Json     @default("{}")
+  ip           String?
+  userAgent    String?
+  createdAt    DateTime @default(now())
+
+  // Relations
+  user User
+  team Team
+
+  @@map("user_activities")
+}
+
+// ===== SYSTEM CONFIGURATION =====
+
+model SystemConfig {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     Json
+  description String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("system_configs")
+}
+
+model NotificationConfig {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String   // email, webhook, webhook-url, etc.
+  enabled   Boolean  @default(true)
+  config    Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("notification_configs")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  resource  String
+  resourceId String?
+  oldValues Json?
+  newValues Json?
+  metadata  Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  @@map("audit_logs")
+}
+
+// ===== ENUMS =====
+
+enum UserRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum ContentType {
+  ARTICLE
+  IMAGE
+  VIDEO
+  AUDIO
+  MIXED
+}
+
+enum ContentStatus {
+  DRAFT
+  REVIEWING
+  SCHEDULED
+  PUBLISHED
+  FAILED
+  DELETED
+}
+
+enum PlatformType {
+  XIAOHONGSHU
+  WECHAT
+  DOUYIN
+  KUAISHOU
+  TOUTIAO
+  WEIBO
+  BILIBILI
+  ZHIHU
+}
+
+enum AccountStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+  ERROR
+}
+
+enum PlatformFeatures {
+  scheduledPublish
+  draftSupport
+  mediaUpload
+  analytics
+  webhook
+  batchPublish
+}
+
+enum PublishStatus {
+  PENDING
+  PROCESSING
+  PUBLISHED
+  FAILED
+  CANCELLED
+  RETRYING
+}
+
+enum PublishPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum ScheduleType {
+  IMMEDIATE
+  SCHEDULED
+  RECURRING
+}

@@ -1,0 +1,64 @@
+{
+  "name": "media-platform",
+  "version": "1.0.0",
+  "description": "自媒体多平台发布系统",
+  "main": "index.js",
+  "scripts": {
+    "dev": "concurrently \"npm run dev:auth\" \"npm run dev:content\" \"npm run dev:media\" \"npm run dev:publish\" \"npm run dev:analytics\"",
+    "dev:auth": "cd services/auth && npm run start:dev",
+    "dev:content": "cd services/content && npm run start:dev",
+    "dev:media": "cd services/media && npm run start:dev",
+    "dev:publish": "cd services/publish && npm run start:dev",
+    "dev:analytics": "cd services/analytics && npm run start:dev",
+    "build": "npm run build:shared && npm run build:services",
+    "build:shared": "cd shared && npm run build",
+    "build:services": "npm run build:auth && npm run build:content && npm run build:media && npm run build:publish && npm run build:analytics",
+    "build:auth": "cd services/auth && npm run build",
+    "build:content": "cd services/content && npm run build",
+    "build:media": "cd services/media && npm run build",
+    "build:publish": "cd services/publish && npm run build",
+    "build:analytics": "cd services/analytics && npm run build",
+    "docker:up": "docker-compose -f docker/docker-compose.yml up -d",
+    "docker:down": "docker-compose -f docker/docker-compose.yml down",
+    "docker:logs": "docker-compose -f docker/docker-compose.yml logs -f",
+    "migrate": "cd database && npx prisma migrate dev",
+    "migrate:deploy": "cd database && npx prisma migrate deploy",
+    "migrate:generate": "cd database && npx prisma generate",
+    "seed": "cd database && npx prisma db seed",
+    "test": "jest",
+    "test:e2e": "jest --config jest.e2e.config.js",
+    "lint": "eslint . --ext .ts,.js",
+    "lint:fix": "eslint . --ext .ts,.js --fix",
+    "format": "prettier --write \"**/*.{ts,js,json}\""
+  },
+  "workspaces": [
+    "services/*",
+    "shared",
+    "database"
+  ],
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "@typescript-eslint/eslint-plugin": "^6.13.0",
+    "@typescript-eslint/parser": "^6.13.0",
+    "concurrently": "^8.2.2",
+    "eslint": "^8.54.0",
+    "eslint-config-prettier": "^9.0.0",
+    "eslint-plugin-prettier": "^5.0.1",
+    "jest": "^29.7.0",
+    "prettier": "^3.1.0",
+    "typescript": "^5.3.0"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  },
+  "keywords": [
+    "media",
+    "social",
+    "publishing",
+    "platform",
+    "content-management"
+  ],
+  "author": "Media Platform Team",
+  "license": "MIT"
+}
